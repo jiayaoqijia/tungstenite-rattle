@@ -1,7 +1,7 @@
 {
   "name": "tungstenite-rattle",
   "version": "0.0.1",
-  "description": "Work with the private Rattle WebSocket client, server, upgrades and stream adapters.",
+  "description": "Work with the Rattle WebSocket client, server, upgrades and stream adapters.",
   "author": { "name": "jiayaoqijia" },
   "license": "GPL-3.0-only"
 }

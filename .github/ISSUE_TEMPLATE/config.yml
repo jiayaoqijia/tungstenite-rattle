@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/jiayaoqijia/tungstenite-rattle/security/advisories/new
+    about: Use the private reporting form for security problems in this port.
+  - name: Upstream Rust library
+    url: https://github.com/snapview/tungstenite-rs/issues
+    about: Report upstream functional issues to the Rust project.

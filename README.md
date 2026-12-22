@@ -2,7 +2,7 @@
 
 # tungstenite-rattle
 
-**Private research checkpoint.** This port opens a WebSocket as a client or server over a connected
+**Research preview.** This port opens a WebSocket as a client or server over a connected
 blocking HTTP/1.1 stream, then reads and writes messages with partial I/O support. It has no TLS or
 extensions. It limits frames and messages to 16 MiB. The opening handshake and I/O adapters have
 tests but no end-to-end proof. The port is unaudited and unsuitable for production.
@@ -15,7 +15,8 @@ byte streams and loopback TCP. The interface here is specific to this port.
 On x86-64 Linux, place [Rattle at 3237c1496](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
 in the adjacent directory named `rattle`. Use Bazel 9.4.0 and a recent Rust toolchain. From this directory, run
 
-```sh
+```bash
+bazel build //...
 ./tests/run.sh
 ```
 

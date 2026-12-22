@@ -1,8 +1,9 @@
 # Security
 
-This research checkpoint has no security audit. Use synthetic traffic and disposable environments only.
+This research preview has no security audit. Use synthetic traffic and disposable environments only.
 Do not attach real credentials, HTTP authorization headers, cookies, private keys or packet captures to reports.
-Share a redacted, minimal byte sequence, version, observed result and expected result privately with the maintainer.
+[Report vulnerabilities privately](https://github.com/jiayaoqijia/tungstenite-rattle/security/advisories/new).
+Include a redacted minimal byte sequence, revision, observed result and expected result.
 
 Fresh unpredictable challenges and masks, authorization, endpoint authentication, TLS policy, read deadlines,
 rate limits and process resource budgets are host responsibilities. Fixed masks appear only in fixtures.

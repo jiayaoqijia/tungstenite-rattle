@@ -1,6 +1,6 @@
 ---
 name: tungstenite-rattle
-description: Work on the private Rattle WebSocket client and server, HTTP upgrade, message context, buffered stream and comparison harness.
+description: Work on the Rattle WebSocket client and server, HTTP upgrade, message context, buffered stream and comparison harness.
 license: GPL-3.0-only
 ---
 

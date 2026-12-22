@@ -1,6 +1,6 @@
 # Contributing
 
-The current branch is a private checkpoint. Keep all experiments local. Read SOUNDNESS.md and run
+This port is a research preview. Read [SOUNDNESS.md](SOUNDNESS.md) and run
 `./tests/run.sh` on x86-64 Linux. Record the toolchain revisions, commands and counts with every change.
 A proof verdict requires a successful Bazel build. Retain the existing contracts and proof coverage.
 
