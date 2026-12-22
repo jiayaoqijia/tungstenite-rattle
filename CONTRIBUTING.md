@@ -8,5 +8,5 @@ For wire changes, derive the model from the RFC, add positive and negative trans
 Test partial reads and incomplete writes. A mutation should leave an open contract or a proof over the wrong
 value. Syntax and type errors do not count. Restore sources and recheck the original build.
 
-Before release, finish the opening handshake and reusable stream adapter, obtain an independent review,
-test with independent peers, run a fresh build and scan source history for secrets. Keep test data synthetic.
+Before release, obtain an independent review of the upgrade and stream adapters, run a fresh build,
+repeat the loopback tests and scan source history for secrets. Keep test data synthetic.

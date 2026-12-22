@@ -1,6 +1,6 @@
 # Proof boundaries
 
-Each library with a .rt root targets x86-64 Linux with total checking enabled. A successful Bazel build checks
+Each library with a `.rt` root targets x86-64 Linux with total checking enabled. A successful Bazel build checks
 the implementations against the AnTT definitions in each library's specs directory. The proof assumes
 the Rattle and AnTT toolchain, its standard library contracts and the target's verified arithmetic model.
 Machine code generation, allocation failures and resource exhaustion remain outside this argument.
@@ -31,3 +31,17 @@ The control model handles the reply slot, space policy and terminal transition i
 The [stream adapter](ws_stream/src/lib.rs) uses the Rattle Rust dialect. Its coordination of
 I/O, providers, message state and control state has no functional proof. The server trusts the
 underlying writer to implement flush and the client trusts a zero-byte read to mean EOF.
+
+## Opening handshake
+
+[ws_upgrade](ws_upgrade/specs/Lib.antt) checks the CRLFCRLF scanner against an explicit state machine.
+The returned consumed count fits the supplied slice. Until a complete delimiter is seen, the scan consumes
+the whole slice. Token and challenge checks use byte predicates, including the unused low bits of the final
+Base64 symbol. The field-count theorem assumes the adapter's classification of each header into tags 0–8.
+Checking this classification against HTTP, selecting a subprotocol, verifying the provider output and
+preserving bytes across actual read calls remain integration tests.
+
+[ws_handshake](ws_handshake/src/lib.rs) is a separate Rust dialect adapter. The caller supplies the nonce
+and the function that derives an accept value. No proof covers digest correctness, authentication,
+entropy, operating system I/O or real-time scheduling. A successful handshake establishes protocol
+agreement under these assumptions. It provides no identity or confidentiality guarantee.

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Header boundary, token, key and cardinality policies. Does not generate
+//! secrets or calculate Sec-WebSocket-Accept.
+#![targets("x86_64-linux")]
+#![total]
+
+fn step(s: u8, b: u8) -> u8
+    ensures { result ≡ specs.step s b }
+    ensures { result ≤ 4 }
+{
+    if b == 13 { return if s == 2 { 3 } else { 1 }; }
+    if b == 10 {
+        if s == 1 { return 2; }
+        if s == 3 { return 4; }
+    }
+    0
+}
+
+/// Start at 0, pass back the returned state, stop at 4. Preserve the
+/// unread suffix beginning at the returned count for the frame reader.
+pub fn feed(start: u8, xs: &[u8]) -> (u8, usize)
+    ensures exact { result ≡ specs.feed start xs.now 0 }
+    ensures bounds { result.1 ≤ length xs.now }
+    ensures partial { result.0 ≢ 4 → result.1 ≡ length xs.now }
+{
+    let mut state = start;
+    let mut used = 0usize;
+    for &x in xs {
+        state = step(state, x);
+        used += 1;
+        if state == 4 { break; }
+    }
+    (state, used)
+}
+
+fn member(base: bool, b: u8) -> bool
+    ensures { result ≡ specs.member base b }
+{
+    if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) { return true; }
+    if base { return b == 43 || b == 47; }
+    b == 33 || b == 35 || b == 36 || b == 37 || b == 38 || b == 39 ||
+    b == 42 || b == 43 || b == 45 || b == 46 || b == 94 || b == 95 || b == 96 ||
+    b == 124 || b == 126
+}
+
+fn all(base: bool, xs: &[u8]) -> bool
+    ensures { result ≡ specs.all base xs.now }
+{
+    for &b in xs { if !member(base, b) { return false; } }
+    true
+}
+
+pub fn token(xs: &[u8]) -> bool
+    ensures { result ≡ (ltb 0 (length xs.now) && specs.all false xs.now) }
+{ !xs.is_empty() && all(false, xs) }
+
+fn padding(b: u8) -> bool
+    ensures { result ≡ specs.padding b }
+{ b == 65 || b == 81 || b == 103 || b == 119 }
+
+pub fn key(xs: &[u8]) -> bool
+    ensures { result ≡ specs.key xs.now }
+{
+    if xs.len() != 24 { return false; }
+    if xs[22] != 61 { return false; }
+    if xs[23] != 61 { return false; }
+    padding(xs[21]) && all(true, xs.split_at(21).0)
+}
+
+fn count(k: u8, xs: &[u8]) -> usize
+    ensures { result ≡ specs.count k xs.now }
+{
+    let mut n = 0usize;
+    for &b in xs { if b == k { n += 1; } }
+    n
+}
+
+/// Check multiplicity on classified header tags. See the adapter for
+/// classification, value checks and the no-extension policy.
+pub fn fields(request: bool, xs: &[u8]) -> bool
+    ensures exact { result ≡ specs.fields request xs.now }
+    ensures bounded { result ≡ true → length xs.now ≤ 32 }
+{
+    let want = if request { 1usize } else { 0usize };
+    xs.len() <= 32 && count(1, xs) == want &&
+    count(2, xs) == 1 && count(3, xs) == 1 &&
+    count(4, xs) == want && count(5, xs) == want &&
+    count(6, xs) == (if request { 0usize } else { 1usize }) &&
+    count(7, xs) <= 1 && count(8, xs) == 0
+}

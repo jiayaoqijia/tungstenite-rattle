@@ -132,6 +132,7 @@ pub fn regressions() {
     socket.stall = Some(2);
     socket.stall_flush = true;
     let mut ws = WebSocket::with_write_limit(socket, true, key, 3);
+    assert_eq!(ws.write(&Message::Binary(vec![42,42])).unwrap_err().kind(), ErrorKind::InvalidInput);
     ws.write(&Message::Binary(vec![42])).unwrap();
     assert_eq!(ws.write(&Message::Text(String::new())).unwrap_err().kind(), ErrorKind::WouldBlock);
     assert!(matches!(ws.try_close(&[]), Err(SendError::Queued(e)) if e.kind()==ErrorKind::WouldBlock));

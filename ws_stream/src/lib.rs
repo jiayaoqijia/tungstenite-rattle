@@ -43,6 +43,7 @@ pub struct WebSocket<S, F> {
     context: WebSocketContext,
     input: Buffer,
     output: Buffer,
+    write_limit: usize,
     reply: Reply,
     terminal: Terminal,
     eof: bool,
@@ -65,7 +66,7 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
         Self {
             socket, server, fresh, context: WebSocketContext::new(server),
             input: Buffer::new(FRAME), output: Buffer::new(limit.min(FRAME) + REPLY),
-            reply: Reply::new(), terminal: Terminal::new(), eof: false,
+            write_limit: limit.min(FRAME), reply: Reply::new(), terminal: Terminal::new(), eof: false,
             control_dirty: false, failed: false, flushed: true,
         }
     }
@@ -92,6 +93,8 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
         }
         let base = if xs.len() < 126 { 2 } else if xs.len() < 65536 { 4 } else { 10 };
         let size = base + xs.len() + if self.server { 0 } else { 4 };
+        // A frame wider than the queue can never progress by retrying.
+        if !priority && size > self.write_limit { return Err(ErrorKind::InvalidInput.into()); }
         if !ws_control::fits(self.output.available(), size, priority) {
             return Err(ErrorKind::WouldBlock.into());
         }

@@ -1,6 +1,6 @@
 ---
 name: tungstenite-rattle
-description: Work on the private Rattle WebSocket frame codec, message context, bounded buffers and stream comparison harness.
+description: Work on the private Rattle WebSocket client and server, HTTP upgrade, message context, buffered stream and comparison harness.
 license: GPL-3.0-only
 ---
 
@@ -15,5 +15,8 @@ Retain input on NeedMore and advance by exactly the successful prefix length. Fe
 WebSocketContext::accept. Control messages can arrive inside a fragmented message. Terminate on errors.
 A client needs fresh unpredictable masks on every outbound frame. Never use a fixture key for actual traffic.
 
-The reusable ws_stream adapter is tested. After Queued, retry flush. After Rejected, retry the message. Clients await EOF after both Close frames. Preserve unsent suffixes on short writes. HTTP upgrade, TLS
-and external key generation remain outside this checkpoint. Do not claim full upstream compatibility.
+Use ws_handshake::client or ws_handshake::accept on a connected blocking stream. Preserve the 8 KiB
+and 32-field limits, caller authorization, external challenge provider and post-upgrade tail bytes.
+The reusable ws_stream adapter is tested. After Queued, retry flush. After Rejected, retry the message
+only when the error is transient. Clients await EOF after both Close frames. Exercise the pinned live
+peer in both roles. Do not claim full upstream compatibility, TLS support or a proof of the I/O loop.

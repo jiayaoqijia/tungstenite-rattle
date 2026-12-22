@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "ws_handshake",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std", "//ws_stream", "//ws_upgrade"],
+)

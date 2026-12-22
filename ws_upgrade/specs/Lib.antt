@@ -1,0 +1,54 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- Opening handshake primitives, RFC 6455 §§4.1 and 4.2.
+from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, cond, eqb, leb, length, ltb, take, true, ℕ,
+    ◌&&◌, ◌||◌, ◌+◌
+from native.List use get_or
+
+-- State is the length of the longest suffix matching a prefix of CRLFCRLF.
+abbrev pub step : ℕ → ℕ → ℕ
+step s b = cond (eqb b 13) (cond (eqb s 2) 3 1)
+    (cond (eqb b 10) (cond (eqb s 1) 2 (cond (eqb s 3) 4 0)) 0)
+
+abbrev pub feed : ℕ → List ℕ → ℕ → ℕ × ℕ
+feed s [] i = (s, i)
+feed s (b ∷ xs) i =
+    let next = step s b in
+    cond (eqb next 4) (4, i + 1) (feed next xs (i + 1))
+
+abbrev pub alpha : ℕ → Bool
+alpha b = (leb 48 b && leb b 57) || (leb 65 b && leb b 90) || (leb 97 b && leb b 122)
+
+abbrev pub member : Bool → ℕ → Bool
+member base b = alpha b || cond base (eqb b 43 || eqb b 47)
+    (eqb b 33 || eqb b 35 || eqb b 36 || eqb b 37 || eqb b 38 || eqb b 39 ||
+     eqb b 42 || eqb b 43 || eqb b 45 || eqb b 46 || eqb b 94 || eqb b 95 || eqb b 96 ||
+     eqb b 124 || eqb b 126)
+
+abbrev pub all : Bool → List ℕ → Bool
+all _ [] = true
+all base (b ∷ rest) = member base b && all base rest
+
+abbrev pub padding : ℕ → Bool
+padding b = eqb b 65 || eqb b 81 || eqb b 103 || eqb b 119
+
+-- Canonical Base64 for exactly 16 bytes. Four unused bits must be zero.
+abbrev pub key : List ℕ → Bool
+key xs =
+    let b = get_or xs 21 0 in
+    eqb (length xs) 24 && all true (take 21 xs) &&
+    padding b &&
+    eqb (get_or xs 22 0) 61 && eqb (get_or xs 23 0) 61
+
+abbrev pub count : ℕ → List ℕ → ℕ
+count _ [] = 0
+count k (b ∷ rest) = cond (eqb k b) 1 0 + count k rest
+
+-- 0 other, 1 Host, 2 Upgrade, 3 Connection, 4 Key, 5 Version,
+-- 6 Accept, 7 Protocol and 8 forbidden or invalid.
+abbrev pub fields : Bool → List ℕ → Bool
+fields request xs =
+    let want = cond request 1 0 in
+    leb (length xs) 32 && eqb (count 1 xs) want &&
+    eqb (count 2 xs) 1 && eqb (count 3 xs) 1 &&
+    eqb (count 4 xs) want && eqb (count 5 xs) want &&
+    eqb (count 6 xs) (cond request 0 1) && leb (count 7 xs) 1 && eqb (count 8 xs) 0

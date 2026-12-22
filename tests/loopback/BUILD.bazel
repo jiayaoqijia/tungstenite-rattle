@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "loopback",
+    deps = ["@rattle//library/std", "//ws_handshake", "//ws_stream"],
+    o3 = True,
+)

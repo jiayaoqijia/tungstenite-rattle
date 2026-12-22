@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget, length, ◌≡◌, ◌+◌, ◌≤◌
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.ws_upgrade.crate.given {𝓁} as ask
+use Rattle.ws_upgrade.specs as spec
+
+abbrev pub feed : ask.feed-given
+feed = record {
+    loop-x = λ a. (spec.feed a.state a.x-iterator a.used ≡ spec.feed a.start a.xs.now 0)
+        × (a.used + length a.x-iterator ≡ length a.xs.now);
+}
+
+abbrev pub all : ask.all-given
+all = record {
+    loop-b = λ a. spec.all a.base a.b-iterator ≡ spec.all a.base a.xs.now;
+}
+
+abbrev pub count : ask.count-given
+count = record {
+    loop-b = λ a. (a.n + spec.count a.k a.b-iterator ≡ spec.count a.k a.xs.now)
+        × (a.n + length a.b-iterator ≤ length a.xs.now);
+}

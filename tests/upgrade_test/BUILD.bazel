@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "upgrade_test",
+    deps = ["@rattle//library/std", "//ws_handshake", "//ws_stream", "//ws_upgrade"],
+    o3 = True,
+)
