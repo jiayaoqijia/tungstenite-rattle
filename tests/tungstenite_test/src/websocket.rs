@@ -29,6 +29,12 @@ impl Message {
     }
 }
 
+#[derive(Debug)]
+pub enum SendError {
+    Rejected(io::Error),
+    Queued(io::Error),
+}
+
 pub struct WebSocket<S, F> {
     socket: S,
     server: bool,
@@ -37,6 +43,7 @@ pub struct WebSocket<S, F> {
     input: Buffer,
     output: Buffer,
     failed: bool,
+    flushed: bool,
 }
 
 fn protocol() -> io::Error { ErrorKind::InvalidData.into() }
@@ -47,12 +54,12 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
     pub fn from_raw_socket(socket: S, server: bool, fresh: F) -> Self {
         Self {
             socket, server, fresh, context: WebSocketContext::new(server),
-            input: Buffer::new(FRAME), output: Buffer::new(FRAME + REPLY), failed: false,
+            input: Buffer::new(FRAME), output: Buffer::new(FRAME + REPLY), failed: false, flushed: true,
         }
     }
 
     pub fn get_ref(&self) -> &S { &self.socket }
-    pub fn closed(&self) -> bool { self.context.closed() && self.output.pending().is_empty() }
+    pub fn closed(&self) -> bool { self.context.closed() && self.flushed && self.output.pending().is_empty() }
 
     fn enqueue(&mut self, op: u8, xs: &[u8], reply: bool) -> io::Result<()> {
         if self.failed { return Err(ErrorKind::BrokenPipe.into()); }
@@ -64,6 +71,7 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
         let k = if self.server { None } else { Some((self.fresh)()?) };
         let key = k.as_ref().map(|a| &a[..]).unwrap_or_default();
         let bytes = self.context.write(op, xs, key).ok_or(ErrorKind::InvalidInput)?;
+        self.flushed = false;
         if !self.output.push(&bytes) {
             self.failed = true;
             return Err(protocol());
@@ -76,10 +84,10 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
         self.enqueue(op, bytes, false)
     }
 
-    /// On WouldBlock after queueing, resume with flush, without requeueing.
-    pub fn send(&mut self, msg: &Message) -> io::Result<()> {
-        self.write(msg)?;
-        self.flush()
+    /// Retry a rejected message after making space. Resume a queued message with flush.
+    pub fn send(&mut self, msg: &Message) -> Result<(), SendError> {
+        self.write(msg).map_err(SendError::Rejected)?;
+        self.flush().map_err(SendError::Queued)
     }
 
     pub fn close(&mut self, payload: &[u8]) -> io::Result<()> {
@@ -96,7 +104,10 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
                 Err(e) => return Err(e),
             }
         }
-        self.socket.flush()
+        self.flushed = false;
+        self.socket.flush()?;
+        self.flushed = true;
+        Ok(())
     }
 
     pub fn read(&mut self) -> io::Result<Message> {

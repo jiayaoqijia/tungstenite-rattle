@@ -61,9 +61,11 @@ opcodes 1, 2, 8, 9 and 10. A close payload includes the status code when present
 after joining text fragments, including sequences split across frames.
 
 The adapter's `write` queues a complete message and `flush` drains it. A stalled flush retains the unsent suffix.
-Use these two calls separately for nonblocking I/O, so that you know whether a message is already queued.
-`send` combines them. A received Ping or Close queues an automatic reply when permitted. Call `flush` after
-receiving Close. The caller owns stream shutdown and must stop processing on protocol errors.
+`send` combines them. On WouldBlock, `SendError::Rejected` means the message was never queued.
+Retry it after making space or restoring the mask provider. For `SendError::Queued`, resume with `flush`
+to avoid duplication. A received Ping or Close queues an automatic reply when permitted. Call `flush`
+after receiving Close. The adapter reports closure only after the underlying stream flush succeeds.
+The caller owns stream shutdown and must stop processing on protocol errors.
 
 ## Tested behavior
 

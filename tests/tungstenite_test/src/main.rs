@@ -9,6 +9,7 @@ struct Wire<'a> {
     target: Vec<u8>,
     chunk: usize,
     stall: Option<usize>,
+    stall_flush: bool,
 }
 
 impl Read for Wire<'_> {
@@ -27,11 +28,17 @@ impl Write for Wire<'_> {
         self.target.extend(&src[..n]);
         Ok(n)
     }
-    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    fn flush(&mut self) -> io::Result<()> {
+        if self.stall_flush && !self.target.is_empty() {
+            self.stall_flush = false;
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        Ok(())
+    }
 }
 
 fn wire(source: &[u8], chunk: usize) -> Wire<'_> {
-    Wire { source, target: vec![], chunk, stall: None }
+    Wire { source, target: vec![], chunk, stall: None, stall_flush: false }
 }
 
 // A deterministic fixture, never a production mask provider.
@@ -85,6 +92,25 @@ fn replay(file: &[u8]) -> usize {
 }
 
 fn edges() {
+    use websocket::SendError;
+    let mut slow = wire(b"\x88\0", 2);
+    slow.stall_flush = true;
+    let mut close = WebSocket::from_raw_socket(slow, false, key);
+    assert_eq!(close.read().unwrap(), Message::Close(vec![]));
+    assert_eq!(close.flush().unwrap_err().kind(), ErrorKind::WouldBlock);
+    assert!(!close.closed());
+    close.flush().unwrap();
+    assert!(close.closed());
+    let mut slow = wire(&[], 1);
+    slow.stall = Some(2);
+    let mut stalled = WebSocket::from_raw_socket(slow, true, key);
+    let message = Message::Binary(vec![1]);
+    assert!(matches!(stalled.send(&message), Err(SendError::Queued(e)) if e.kind() == ErrorKind::WouldBlock));
+    stalled.flush().unwrap();
+    assert_eq!(stalled.get_ref().target, &[130, 1, 1]);
+    let mut blocked = WebSocket::from_raw_socket(wire(&[], 1), false, || Err(ErrorKind::WouldBlock.into()));
+    assert!(matches!(blocked.send(&message), Err(SendError::Rejected(e)) if e.kind() == ErrorKind::WouldBlock));
+    assert!(blocked.get_ref().target.is_empty());
     let mut wire_out = wire(&[], 1);
     wire_out.stall = Some(2);
     let mut ws = WebSocket::from_raw_socket(wire_out, true, key);
