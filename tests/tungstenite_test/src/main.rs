@@ -13,10 +13,16 @@ struct Wire<'a> {
     interrupted: [bool; 3],
     zero: bool,
     flushes: usize,
+    require_reply: bool,
+    reset: u8,
 }
 
 impl Read for Wire<'_> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if self.source.is_empty() {
+            if self.require_reply { assert_eq!(self.flushes, 1); }
+            if self.reset == 1 { return Err(ErrorKind::ConnectionReset.into()); }
+        }
         if self.interrupted[0] {
             self.interrupted[0] = false;
             return Err(ErrorKind::Interrupted.into());
@@ -27,6 +33,7 @@ impl Read for Wire<'_> {
 }
 impl Write for Wire<'_> {
     fn write(&mut self, src: &[u8]) -> io::Result<usize> {
+        if self.reset == 2 { return Err(ErrorKind::ConnectionReset.into()); }
         if self.zero { return Ok(0); }
         if self.interrupted[1] {
             self.interrupted[1] = false;
@@ -41,6 +48,7 @@ impl Write for Wire<'_> {
         Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {
+        if self.reset == 3 { return Err(ErrorKind::ConnectionReset.into()); }
         self.flushes += 1;
         if self.interrupted[2] {
             self.interrupted[2] = false;
@@ -55,7 +63,7 @@ impl Write for Wire<'_> {
 }
 
 fn wire(source: &[u8], chunk: usize) -> Wire<'_> {
-    Wire { source, target: vec![], chunk, stall: None, stall_flush: false, interrupted: [false;3], zero: false, flushes: 0 }
+    Wire { source, target: vec![], chunk, stall: None, stall_flush: false, interrupted: [false;3], zero: false, flushes: 0, require_reply: false, reset: 0 }
 }
 
 // A deterministic fixture, never a production mask provider.

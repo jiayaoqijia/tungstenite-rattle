@@ -14,9 +14,14 @@ fn digest(x: &[u8]) -> io::Result<Vec<u8>> {
 }
 fn mask() -> io::Result<[u8;4]> { Ok([1,2,3,4]) }
 
-struct Wire<'a> { input: &'a [u8], output: Vec<u8>, chunk: usize }
+struct Wire<'a> { input: &'a [u8], after: &'a [u8], output: Vec<u8>, chunk: usize }
 impl Read for Wire<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        if self.input.is_empty() && !self.after.is_empty() {
+            assert_eq!(self.output, RESPONSE.as_bytes());
+            self.input = self.after;
+            self.after = &[];
+        }
         let n = self.chunk.min(bytes.len());
         self.input.read(&mut bytes[..n])
     }
@@ -30,7 +35,7 @@ impl Write for Wire<'_> {
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
-fn wire(input: &[u8], chunk: usize) -> Wire<'_> { Wire { input, output: vec![], chunk } }
+fn wire(input: &[u8], chunk: usize) -> Wire<'_> { Wire { input, after: &[], output: vec![], chunk } }
 
 fn reject_server(bytes: &[u8]) {
     assert!(ws_handshake::accept(wire(bytes, 3), b"chat", digest, |_,_,_| true).is_err());
@@ -46,7 +51,9 @@ fn main() {
     let mut outgoing = RESPONSE.as_bytes().to_vec();
     outgoing.extend_from_slice(b"\x81\x01x");
     for n in 1..=incoming.len() {
-        let mut server = ws_handshake::accept(wire(&incoming,n), b"chat", digest,
+        let mut separate = wire(REQUEST.as_bytes(), n);
+        separate.after = &incoming[REQUEST.len()..];
+        let mut server = ws_handshake::accept(separate, b"chat", digest,
             |host, path, header| host == b"example.org:80" && path == b"/chat" && header == REQUEST.as_bytes()).unwrap();
         assert_eq!(server.get_ref().output, RESPONSE.as_bytes());
         assert_eq!(server.read().unwrap(), Message::Text("x".into()));
@@ -56,6 +63,14 @@ fn main() {
         cases += 2;
     }
 
+    // Reject bytes already read past a request before authorization,
+    // even if those bytes form a syntactically valid first frame.
+    for end in [REQUEST.len() + 1, incoming.len()] {
+        let failed = ws_handshake::accept(wire(&incoming[..end], 8192), b"chat", digest,
+            |_,_,_| panic!("unexpected authorization after premature bytes"));
+        assert!(matches!(failed, Err(e) if e.kind() == ErrorKind::InvalidData));
+        cases += 1;
+    }
     for (old, new) in [
         ("GET", "POST"), ("GET", "get"), ("/chat", "relative"), ("/chat", "/chat#fragment"),
         ("1.1", "1.0"), ("Host:", "Host :"), ("example.org:80", "bad port"), ("example.org:80", ":80"),

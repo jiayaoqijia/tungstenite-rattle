@@ -40,7 +40,9 @@ A nonempty client protocol names the one protocol it requires. Use an empty byte
 The server may select one offered token or decline all offers. Header size is bounded to 8,192 bytes
 including the final CRLF pair. At most 32 fields are allowed. Upgrade, Connection, Host, Version,
 Key, Accept and Protocol have role-specific cardinality checks. Transfer-Encoding, Content-Length and
-extension offers are rejected. Bytes coalesced after the header feed the frame reader.
+extension offers are rejected. The client preserves bytes read past the 101 response.
+The server rejects bytes it has already read beyond a request before sending the 101. A read that
+ends exactly at the request boundary cannot tell when the peer sent later bytes.
 This narrow HTTP profile omits IPv6 literals, request bodies and general HTTP response handling.
 Use blocking I/O for the upgrade. Afterward, the message adapter handles WouldBlock.
 
@@ -94,14 +96,17 @@ The adapter's `write` queues a complete message and `flush` drains it. A stalled
 Retry it after making space or restoring the mask provider. For `SendError::Queued`, resume with `flush`
 to avoid duplication. A received Ping or Close queues an automatic reply when permitted. Call `flush`
 after receiving Close. The adapter keeps one unsent response until serialization succeeds. A blocked
-writer or key provider can still leave incoming messages readable. A manual Pong replaces a pending
+writer or key provider can still leave incoming messages readable. The adapter retries a blocked
+Pong between fragments. A blocked Close reply returns WouldBlock before any further transport read. A manual Pong replaces a pending
 automatic Pong. A Close supersedes a pending Pong. Serialized bytes retain their order.
 
 Use `try_close` for explicit rejection versus queued progress. `close` may be repeated safely with
 the same payload. `exchanged` reports the two protocol flags. `closed` additionally requires a successful
 underlying flush. Clients must continue reading until EOF, with late frames rejected. After clean closure
 `read` returns NotConnected. Servers can drop the stream after completing their reply.
-The caller owns stream shutdown and must stop processing on protocol errors.
+The caller owns stream shutdown and must stop processing on protocol errors. A ConnectionReset
+aborts the adapter, even after a peer Close. The first operation reports the reset and later reads or
+flushes report BrokenPipe. Upstream may treat a reset after Close as a clean end. This client requires EOF.
 
 ## Tested behavior
 
@@ -122,7 +127,7 @@ prioritizes a local Close over any as-yet unserialized Pong.
 
 The [opening tests](tests/upgrade_test/src/main.rs) exercise both HTTP directions at varied chunk sizes,
 all proper truncations of the example headers, bad keys, duplicate fields, unsupported selections,
-the header limits and bytes read past a successful upgrade. The [loopback fixture](tests/oracle/src/bin/interop.rs)
+the header limits, prohibited early request bytes and bytes read past a successful response. The [loopback fixture](tests/oracle/src/bin/interop.rs)
 runs four exchanges with a real upstream peer. Each sends a Unicode scalar split across frames with an
 interleaved Ping, verifies automatic Pong, text and binary content, and closes in both directions.
 Both roles run with and without subprotocol selection. The peer initiating Close varies across runs.

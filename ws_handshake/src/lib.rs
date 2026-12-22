@@ -194,6 +194,9 @@ pub fn accept<S, D, A>(mut socket: S, protocol: &[u8], mut digest: D, authorize:
 where S: Read + Write, D: FnMut(&[u8]) -> io::Result<Vec<u8>>, A: FnOnce(&[u8], &[u8], &[u8]) -> bool {
     if !protocol_ok(protocol) { return Err(invalid()); }
     let (request, tail) = receive(&mut socket)?;
+    // RFC 6455 §4.1 requires the client to wait for our response.
+    // Only a client may retain frame bytes coalesced with a 101.
+    if !tail.is_empty() { return Err(invalid()); }
     let checked = check(&request, true, protocol, &[])?;
     if !authorize(checked.authority, checked.target, &request) { return Err(ErrorKind::PermissionDenied.into()); }
     let response = challenge_value(&mut digest, checked.nonce)?;
@@ -201,5 +204,5 @@ where S: Read + Write, D: FnMut(&[u8]) -> io::Result<Vec<u8>>, A: FnOnce(&[u8], 
     head.extend_from_slice(&response);
     complete(&mut head, protocol);
     transmit(&mut socket, &head)?;
-    WebSocket::from_partially_read(socket, true, no_mask as fn() -> io::Result<[u8;4]>, &tail)
+    Ok(WebSocket::from_raw_socket(socket, true, no_mask as fn() -> io::Result<[u8;4]>))
 }

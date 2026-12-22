@@ -155,6 +155,10 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
                 Ok(0) => return Err(ErrorKind::WriteZero.into()),
                 Ok(n) => if !self.output.consume(n) { return Err(protocol()); },
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == ErrorKind::ConnectionReset => {
+                    self.failed = true;
+                    return Err(e);
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -178,6 +182,10 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
             loop {
                 match self.socket.flush() {
                     Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(e) if e.kind() == ErrorKind::ConnectionReset => {
+                        self.failed = true;
+                        return Err(e);
+                    }
                     result => { result?; break; }
                 }
             }
@@ -191,18 +199,21 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
     pub fn read(&mut self) -> io::Result<Message> {
         if self.failed { return Err(ErrorKind::BrokenPipe.into()); }
         if self.closed() { return Err(ErrorKind::NotConnected.into()); }
-        // Never wait on an unrelated application write. A nonblocking transport
-        // may still have readable data when a previous response cannot drain.
-        if self.reply.pending().0 != 0 || self.control_dirty || !self.context.can_write() {
-            if let Err(e) = self.flush() {
-                if e.kind() != ErrorKind::WouldBlock { return Err(e); }
-            }
-        }
-        if self.closed() { return Err(ErrorKind::NotConnected.into()); }
-        if self.eof || (self.server && !self.context.can_read()) {
-            return Err(ErrorKind::WouldBlock.into());
-        }
         loop {
+            // Retry between fragments as well as public calls. A blocked Pong
+            // still permits inbound progress. Once Close arrives we must send
+            // its reply before attempting a potentially blocking EOF read.
+            if self.reply.pending().0 != 0 || self.control_dirty || !self.context.can_write() {
+                if let Err(e) = self.flush() {
+                    if e.kind() != ErrorKind::WouldBlock || !self.context.can_read() {
+                        return Err(e);
+                    }
+                }
+            }
+            if self.closed() { return Err(ErrorKind::NotConnected.into()); }
+            if self.eof || (self.server && !self.context.can_read()) {
+                return Err(ErrorKind::WouldBlock.into());
+            }
             match ws_frame::decode(self.input.pending(), self.server) {
                 Ok((op, fin, data, consumed)) => {
                     if !self.input.consume(consumed) { return Err(protocol()); }
@@ -240,6 +251,10 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
                         Ok(0) => { self.failed = true; return Err(ErrorKind::UnexpectedEof.into()); }
                         Ok(n) => if !self.input.push(&chunk[..n]) { return Err(protocol()); },
                         Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                        Err(e) if e.kind() == ErrorKind::ConnectionReset => {
+                            self.failed = true;
+                            return Err(e);
+                        }
                         Err(e) => return Err(e),
                     }
                 }

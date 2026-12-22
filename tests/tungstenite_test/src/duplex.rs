@@ -86,6 +86,50 @@ pub fn replay(mut buf: &[u8]) -> usize {
 }
 
 pub fn regressions() {
+    // With the entire stream already buffered, a second chance to emit
+    // the Pong must come between fragments, even without another read.
+    for via_key in [false, true] {
+        let mut socket = wire(b"\x89\x01p\x01\x01a\x00\x01b\x80\x01c", 32);
+        if !via_key { socket.stall = Some(2); }
+        let mut attempts = 0;
+        let mut ws = WebSocket::from_raw_socket(socket, false, move || {
+            attempts += 1;
+            if via_key && attempts == 1 { return Err(ErrorKind::WouldBlock.into()); }
+            assert_eq!(attempts, if via_key { 2 } else { 1 });
+            Ok([1,2,3,4])
+        });
+        assert_eq!(ws.read().unwrap(), Message::Ping(vec![112]));
+        assert_eq!(ws.read().unwrap(), Message::Text("abc".into()));
+        assert_eq!(ws.get_ref().target, &[138,129,1,2,3,4,113]);
+        assert_eq!(ws.get_ref().flushes, 1);
+    }
+    let mut socket = wire(b"\x88\0", 2);
+    socket.require_reply = true;
+    let mut first = true;
+    let mut closing = WebSocket::from_raw_socket(socket, false, move || {
+        if first {
+            first = false;
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        Ok([1,2,3,4])
+    });
+    assert_eq!(closing.read().unwrap(), Message::Close(vec![]));
+    assert_eq!(closing.read().unwrap_err().kind(), ErrorKind::WouldBlock);
+    assert!(!closing.closed());
+    assert_eq!(closing.read().unwrap_err().kind(), ErrorKind::NotConnected);
+    assert!(closing.closed());
+    assert_eq!(closing.get_ref().target, &[136,128,1,2,3,4]);
+    for reset in [0,1,2,3] {
+        let incoming: &[u8] = if reset == 0 { b"" } else { b"\x88\0" };
+        let mut socket = wire(incoming, 2);
+        socket.reset = if reset == 0 { 1 } else { reset };
+        let mut ws = WebSocket::from_raw_socket(socket, false, key);
+        if reset != 0 { assert_eq!(ws.read().unwrap(), Message::Close(vec![])); }
+        assert_eq!(ws.read().unwrap_err().kind(), ErrorKind::ConnectionReset);
+        assert!(!ws.closed());
+        assert_eq!(ws.read().unwrap_err().kind(), ErrorKind::BrokenPipe);
+        assert_eq!(ws.flush().unwrap_err().kind(), ErrorKind::BrokenPipe);
+    }
     // After another call blocks on a fresh mask, neither the accepted
     // message nor the automatic response is duplicated or discarded.
     for op in [8u8, 9] {

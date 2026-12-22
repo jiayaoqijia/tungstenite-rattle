@@ -39,7 +39,7 @@ The returned consumed count fits the supplied slice. Until a complete delimiter 
 the whole slice. Token and challenge checks use byte predicates, including the unused low bits of the final
 Base64 symbol. The field-count theorem assumes the adapter's classification of each header into tags 0–8.
 Checking this classification against HTTP, selecting a subprotocol, verifying the provider output and
-preserving bytes across actual read calls remain integration tests.
+distinguishing a forbidden request tail from an allowed response tail remain integration tests.
 
 [ws_handshake](ws_handshake/src/lib.rs) is a separate Rust dialect adapter. The caller supplies the nonce
 and the function that derives an accept value. No proof covers digest correctness, authentication,
