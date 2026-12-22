@@ -196,30 +196,38 @@ impl<S: Read + Write, F: FnMut() -> io::Result<[u8; 4]>> WebSocket<S, F> {
         Ok(())
     }
 
+    fn service_control(&mut self) -> io::Result<()> {
+        // Retry between fragments as well as public calls. A blocked Pong
+        // still permits inbound progress. Once Close arrives we must send
+        // its reply before attempting a potentially blocking EOF read.
+        if self.reply.pending().0 != 0 || self.control_dirty || !self.context.can_write() {
+            if let Err(e) = self.flush() {
+                if e.kind() != ErrorKind::WouldBlock || !self.context.can_read() {
+                    return Err(e);
+                }
+            }
+        }
+        if self.closed() { return Err(ErrorKind::NotConnected.into()); }
+        if self.eof || (self.server && !self.context.can_read()) {
+            return Err(ErrorKind::WouldBlock.into());
+        }
+        Ok(())
+    }
+
     pub fn read(&mut self) -> io::Result<Message> {
         if self.failed { return Err(ErrorKind::BrokenPipe.into()); }
         if self.closed() { return Err(ErrorKind::NotConnected.into()); }
+        self.service_control()?;
         loop {
-            // Retry between fragments as well as public calls. A blocked Pong
-            // still permits inbound progress. Once Close arrives we must send
-            // its reply before attempting a potentially blocking EOF read.
-            if self.reply.pending().0 != 0 || self.control_dirty || !self.context.can_write() {
-                if let Err(e) = self.flush() {
-                    if e.kind() != ErrorKind::WouldBlock || !self.context.can_read() {
-                        return Err(e);
-                    }
-                }
-            }
-            if self.closed() { return Err(ErrorKind::NotConnected.into()); }
-            if self.eof || (self.server && !self.context.can_read()) {
-                return Err(ErrorKind::WouldBlock.into());
-            }
             match ws_frame::decode(self.input.pending(), self.server) {
                 Ok((op, fin, data, consumed)) => {
                     if !self.input.consume(consumed) { return Err(protocol()); }
                     let (tag, body) = match self.context.accept(op, fin, &data) {
                         Ok(Some(item)) => item,
-                        Ok(None) => continue,
+                        Ok(None) => {
+                            self.service_control()?;
+                            continue;
+                        }
                         Err(_) => { self.failed = true; return Err(protocol()); }
                     };
                     if tag == 9 && self.context.can_write() {
