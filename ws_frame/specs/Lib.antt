@@ -1,0 +1,72 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- RFC 6455 §5.2. No extensions. One frame with a sixteen MiB limit.
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌∷◌, ◌&&◌, ◌||◌, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌
+from native.List use get_or
+from Rattle.ws_frame.types use Error, Invalid, TooLarge, NeedMore
+use Rattle.ws_mask.specs as mask
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub valid : ℕ → Bool → ℕ → Bool
+valid op fin n = leb op 2 || (leb 8 op && leb op 10 && fin && leb n 125)
+
+abbrev pub u16 : Bytes → ℕ → ℕ
+u16 xs i = 256 * get_or xs i 0 + get_or xs (i + 1) 0
+
+-- Offset of the masking key and payload length.
+abbrev pub size : Bytes → ℕ → Result (ℕ × ℕ) Error
+size xs tag =
+    let n = u16 xs 2 in
+    let m = 65536 * u16 xs 6 + u16 xs 8 in
+    cond (ltb tag 126) (Ok (2, tag))
+    (cond (eqb tag 126)
+      (cond (ltb (length xs) 4) (Err NeedMore)
+        (cond (ltb n 126) (Err Invalid) (Ok (4, n))))
+      (cond (ltb (length xs) 10) (Err NeedMore)
+        (cond (leb 32768 n) (Err Invalid)
+        (cond (ltb 0 n || ltb 0 (u16 xs 4) || ltb 16777216 m) (Err TooLarge)
+        (cond (ltb m 65536) (Err Invalid) (Ok (10, m)))))))
+
+abbrev pub Frame : Type 0
+Frame = ℕ × Bool × Bytes × ℕ
+
+abbrev pub unpack : Bytes → Bool → ℕ → Bool → ℕ → ℕ → Result Frame Error
+unpack xs server op fin base n =
+    let width = cond server 4 0 in
+    let start = base + width in
+    let k = take width (drop base xs) in
+    let raw = take n (drop start xs) in
+    cond (leb (start + n) (length xs))
+        (Ok (op, fin, mask.apply k raw, start + n)) (Err NeedMore)
+
+abbrev pub decode : Bytes → Bool → Result Frame Error
+decode xs server =
+    let a = get_or xs 0 0 in
+    let b = get_or xs 1 0 in
+    let op = a % 128 in
+    let fin = leb 128 a in
+    let tag = b % 128 in
+    cond (ltb (length xs) 2) (Err NeedMore)
+    (cond (cond server (ltb b 128) (leb 128 b)) (Err Invalid)
+    (cond (valid op fin tag)
+        (elim (size xs tag) [
+           | Err e ↦ Err e
+           | Ok p ↦ unpack xs server op fin p.0 p.1
+        ]) (Err Invalid)))
+
+abbrev pub prefix : ℕ → Bool → ℕ → Bool → Bytes
+prefix op fin n masked =
+    let a = op + cond fin 128 0 in
+    let b = cond masked 128 0 in
+    cond (ltb n 126) [ a, b + n ]
+    (cond (ltb n 65536) [ a, b + 126, n / 256, n % 256 ]
+      [ a, b + 127, 0, 0, 0, 0, n / 16777216, n / 65536 % 256, n / 256 % 256, n % 256 ])
+
+abbrev pub encode : ℕ → Bool → Bytes → Bytes → Option Bytes
+encode op fin xs k =
+    cond (valid op fin (length xs) && leb (length xs) 16777216 &&
+          (eqb (length k) 0 || eqb (length k) 4))
+        (Some ((prefix op fin (length xs) (eqb (length k) 4) ++ k) ++ mask.apply k xs)) None

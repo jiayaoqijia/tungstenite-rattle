@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Incremental RFC 6455 frame codec without extensions.
+#![targets("x86_64-linux")]
+#![total]
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Error { NeedMore, Invalid, TooLarge }
+
+fn valid(op: u8, fin: bool, n: usize) -> bool
+    ensures { result ≡ specs.valid op fin n }
+{
+    op <= 2 || (op >= 8 && op <= 10 && fin && n <= 125)
+}
+
+fn pair(xs: &[u8], i: usize) -> usize
+    requires { i + 2 ≤ length xs.now }
+    ensures { result ≡ specs.u16 xs.now i }
+    ensures { result < 65536 }
+{
+    256 * xs[i] as usize + xs[i + 1] as usize
+}
+
+fn size(xs: &[u8], tag: u8) -> Result<(usize, usize), Error>
+    ensures exact { result ≡ specs.size xs.now tag }
+    ensures bounds { (p : _) → result ≡ Ok p → (2 ≤ p.0) × (p.0 ≤ 10) × (p.1 ≤ 16777216) }
+{
+    if tag < 126 { return Ok((2, tag as usize)); }
+    if tag == 126 {
+        if xs.len() < 4 { return Err(Error::NeedMore); }
+        let n = pair(xs, 2);
+        if n < 126 { return Err(Error::Invalid); }
+        return Ok((4, n));
+    }
+    if xs.len() < 10 { return Err(Error::NeedMore); }
+    let high = pair(xs, 2);
+    if high >= 32768 { return Err(Error::Invalid); }
+    let n = 65536 * pair(xs, 6) + pair(xs, 8);
+    if high > 0 || pair(xs, 4) > 0 || n > 16777216 { return Err(Error::TooLarge); }
+    if n < 65536 { return Err(Error::Invalid); }
+    Ok((10, n))
+}
+
+fn unpack(xs: &[u8], server: bool, op: u8, fin: bool, base: usize, n: usize)
+    -> Result<(u8, bool, Vec<u8>, usize), Error>
+    requires { (2 ≤ base) × (base ≤ 10) × (n ≤ 16777216) }
+    ensures exact { result ≡ specs.unpack xs.now server op fin base n }
+    ensures bounds { (p : _) → result ≡ Ok p → (2 ≤ p.3) × (p.3 ≤ length xs.now) }
+{
+    let width = if server { 4usize } else { 0usize };
+    let start = base + width;
+    if start + n > xs.len() { return Err(Error::NeedMore); }
+    let key = xs.split_at(base).1.split_at(width).0;
+    let raw = xs.split_at(start).1.split_at(n).0;
+    Ok((op, fin, ws_mask::apply(key, raw), start + n))
+}
+
+/// Parse one frame from a byte stream. A server expects a masked client
+/// frame. On success return the opcode, FIN, payload and bytes consumed.
+pub fn decode(xs: &[u8], server: bool) -> Result<(u8, bool, Vec<u8>, usize), Error>
+    ensures exact { result ≡ specs.decode xs.now server }
+    ensures progress { (p : _) → result ≡ Ok p → (2 ≤ p.3) × (p.3 ≤ length xs.now) }
+{
+    if xs.len() < 2 { return Err(Error::NeedMore); }
+    let a = xs[0];
+    let b = xs[1];
+    if server != (b >= 128) { return Err(Error::Invalid); }
+    let op = a % 128;
+    let fin = a >= 128;
+    let tag = b % 128;
+    if !valid(op, fin, tag as usize) { return Err(Error::Invalid); }
+    let (base, n) = size(xs, tag)?;
+    unpack(xs, server, op, fin, base, n)
+}
+
+fn prefix(op: u8, fin: bool, n: usize, masked: bool) -> Vec<u8>
+    requires { (op ≤ 10) × (n ≤ 16777216) }
+    ensures { result ≡ specs.prefix op fin n masked }
+{
+    let a = op + if fin { 128u8 } else { 0u8 };
+    let b = if masked { 128u8 } else { 0u8 };
+    let mut out = Vec::new();
+    out.push(a);
+    if n < 126 {
+        out.push(b + n as u8);
+    } else {
+        if n < 65536 {
+            out.push(b + 126);
+        } else {
+            out.push(b + 127);
+            out.push(0);
+            out.push(0);
+            out.push(0);
+            out.push(0);
+            out.push((n / 16777216) as u8);
+            out.push((n / 65536 % 256) as u8);
+        }
+        out.push((n / 256 % 256) as u8);
+        out.push((n % 256) as u8);
+    }
+    out
+}
+
+/// Supply no mask on a server and a fresh unpredictable four-byte mask
+/// for each client frame. Generating that mask is the caller's duty.
+pub fn encode(op: u8, fin: bool, xs: &[u8], key: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.encode op fin xs.now key.now }
+{
+    if !valid(op, fin, xs.len()) || xs.len() > 16777216 { return None; }
+    if key.len() != 0 && key.len() != 4 { return None; }
+    let mut out = prefix(op, fin, xs.len(), key.len() == 4);
+    out.extend_from_slice(key);
+    let payload = ws_mask::apply(key, xs);
+    out.extend_from_slice(payload.as_slice());
+    Some(out)
+}

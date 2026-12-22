@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! No-extension WebSocket message state after the HTTP upgrade.
+//! Message opcodes are 1 text, 2 binary, 8 close, 9 ping and 10 pong.
+//! Close payloads include the optional two-byte status in network order.
+#![targets("x86_64-linux")]
+#![total]
+use std::marker::Model;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Error { Closed, Protocol, Capacity, Utf8 }
+
+#[derive(Drop)]
+pub struct WebSocketContext {
+    server: bool,
+    opcode: u8,
+    pending: Vec<u8>,
+    received: bool,
+    sent: bool,
+}
+
+impl Model for WebSocketContext {
+    ghost Value = { specs.State };
+    ghost WebSocketContext = { λ server opcode pending received sent. (server, opcode, pending, received, sent) };
+}
+
+impl WebSocketContext {
+    pub fn new(server: bool) -> Self
+        ensures { result ≡ specs.init server }
+    {
+        Self { server, opcode: 0, pending: Vec::new(), received: false, sent: false }
+    }
+
+    pub fn can_read(&self) -> bool
+        ensures { result ≡ not self.now.3 }
+    { !self.received }
+
+    pub fn can_write(&self) -> bool
+        ensures { result ≡ (not self.now.3 && not self.now.4) }
+    { !self.received && !self.sent }
+
+    pub fn closed(&self) -> bool
+        ensures { result ≡ (self.now.3 && self.now.4) }
+    { self.received && self.sent }
+
+    pub fn buffered(&self) -> usize
+        ensures { result ≡ length self.now.2 }
+    { self.pending.len() }
+
+    fn data(&mut self, op: u8, fin: bool, xs: &[u8]) -> Result<Option<(u8, Vec<u8>)>, Error>
+        ensures exact { (self.new, result) ≡ specs.joined self.old op fin xs.now }
+        ensures atomic { (e : _) → result ≡ Err e → self.new ≡ self.old }
+    {
+        if self.pending.len() > 16777216 || xs.len() > 16777216 - self.pending.len() {
+            return Err(Error::Capacity);
+        }
+        let tag = if op == 0 { self.opcode } else { op };
+        if !fin {
+            self.pending.extend_from_slice(xs);
+            self.opcode = tag;
+            return Ok(None);
+        }
+        let mut body = self.pending.as_slice().to_vec();
+        body.extend_from_slice(xs);
+        if tag == 1 && !ws_text::valid(body.as_slice()) { return Err(Error::Utf8); }
+        self.opcode = 0;
+        self.pending = Vec::new();
+        Ok(Some((tag, body)))
+    }
+
+    /// Consume one decoded frame. Ok(None) means the message needs more
+    /// fragments. The host must terminate the session on protocol errors.
+    pub fn accept(&mut self, op: u8, fin: bool, xs: &[u8]) -> Result<Option<(u8, Vec<u8>)>, Error>
+        ensures exact { (self.new, result) ≡ specs.accept self.old op fin xs.now }
+        ensures atomic { (e : _) → result ≡ Err e → self.new ≡ self.old }
+        ensures control { 9 ≤ op → self.new ≡ self.old }
+    {
+        if self.received { return Err(Error::Closed); }
+        if op <= 2 {
+            if op == 0 {
+                if self.opcode == 0 { return Err(Error::Protocol); }
+            } else if self.opcode != 0 { return Err(Error::Protocol); }
+            return self.data(op, fin, xs);
+        }
+        if op < 8 || op > 10 || !fin || xs.len() > 125 { return Err(Error::Protocol); }
+        if op == 8 {
+            if !ws_text::close(xs) { return Err(Error::Protocol); }
+            self.received = true;
+            self.opcode = 0;
+            self.pending = Vec::new();
+        }
+        Ok(Some((op, xs.to_vec())))
+    }
+
+    fn writable(&self, op: u8, xs: &[u8], key: &[u8]) -> bool
+        ensures { result ≡ specs.writable self.now op xs.now key.now }
+    {
+        if self.sent || (self.received && op != 8) { return false; }
+        if self.server {
+            if !key.is_empty() { return false; }
+        } else if key.len() != 4 { return false; }
+        if op == 1 { return ws_text::valid(xs); }
+        if op == 8 { return ws_text::close(xs); }
+        op == 2 || op == 9 || op == 10
+    }
+
+    /// Encode one complete message. Only a close reply is legal after
+    /// receiving a close. The host retains queued bytes until flushed.
+    pub fn write(&mut self, op: u8, xs: &[u8], key: &[u8]) -> Option<Vec<u8>>
+        ensures exact { (self.new, result) ≡ specs.write self.old op xs.now key.now }
+        ensures atomic { result ≡ None → self.new ≡ self.old }
+        ensures terminal { self.old.4 ≡ true → result ≡ None }
+    {
+        if !self.writable(op, xs, key) { return None; }
+        let frame = ws_frame::encode(op, true, xs, key)?;
+        self.sent = op == 8;
+        Some(frame)
+    }
+}

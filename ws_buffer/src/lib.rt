@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Partial-read and short-write staging, with a fixed limit on pending bytes.
+#![targets("x86_64-linux")]
+#![total]
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Buffer {
+    cap: usize,
+    bytes: Vec<u8>,
+    head: usize,
+    ghost valid: { (head ≤ length bytes) × (length bytes ≤ cap) },
+}
+
+impl Model for Buffer {
+    ghost Value = { specs.State };
+    ghost Buffer = { λ cap bytes head. (cap, bytes, head) };
+}
+
+impl Buffer {
+    pub fn new(cap: usize) -> Self
+        ensures { result ≡ (cap, [], 0) }
+    { Self { cap, bytes: Vec::new(), head: 0 } }
+
+    pub fn available(&self) -> usize
+        ensures { result ≡ specs.available self.now }
+    { self.cap - (self.bytes.len() - self.head) }
+
+    pub fn pending(&self) -> &[u8]
+        ensures { result.now ≡ specs.pending self.now }
+    { self.bytes.as_slice().split_at(self.head).1 }
+
+    pub fn push(&mut self, xs: &[u8]) -> bool
+        ensures exact { (self.new, result) ≡ specs.push self.old xs.now }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+    {
+        if xs.len() > self.available() { return false; }
+        if self.head != 0 {
+            let remaining = self.pending().to_vec();
+            self.head = 0;
+            self.bytes = remaining;
+        }
+        self.bytes.extend_from_slice(xs);
+        true
+    }
+
+    pub fn consume(&mut self, n: usize) -> bool
+        ensures exact { (self.new, result) ≡ specs.consume self.old n }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+    {
+        if n > self.bytes.len() - self.head { return false; }
+        self.head += n;
+        true
+    }
+}

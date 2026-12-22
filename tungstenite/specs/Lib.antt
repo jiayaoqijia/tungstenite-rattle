@@ -1,0 +1,56 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- RFC 6455 §§5.4–5.6 and 7. Closing in each direction is independent.
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ,
+    ◌&&◌, ◌||◌, ◌++◌, ◌+◌
+from Rattle.tungstenite.types use Error, Closed, Protocol, Capacity, Utf8
+use Rattle.ws_text.specs as text
+use Rattle.ws_frame.specs as wire
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+-- Local server, fragmented opcode (zero if none), buffered bytes,
+-- received close, sent close.
+abbrev pub State : Type 0
+State = Bool × ℕ × Bytes × Bool × Bool
+
+abbrev pub init : Bool → State
+init server = (server, 0, [], false, false)
+
+abbrev pub Output : Type 0
+Output = State × Result (Option (ℕ × Bytes)) Error
+
+abbrev pub joined : State → ℕ → Bool → Bytes → Output
+joined s op fin xs =
+    let tag = cond (eqb op 0) s.1 op in
+    let body = s.2 ++ xs in
+    cond (ltb 16777216 (length s.2 + length xs)) (s, Err Capacity)
+    (cond fin
+        (cond (eqb tag 1 && not (text.walk 0 body)) (s, Err Utf8)
+             ((s.0, 0, [], s.3, s.4), Ok (Some (tag, body))))
+        ((s.0, tag, body, s.3, s.4), Ok None))
+
+abbrev pub accept : State → ℕ → Bool → Bytes → Output
+accept s op fin xs =
+    cond s.3 (s, Err Closed)
+    (cond (leb op 2)
+        (cond (cond (eqb op 0) (eqb s.1 0) (ltb 0 s.1))
+            (s, Err Protocol) (joined s op fin xs))
+        (cond (wire.valid op fin (length xs))
+          (cond (eqb op 8)
+            (cond (text.close xs) ((s.0, 0, [], true, s.4), Ok (Some (op, xs))) (s, Err Protocol))
+            (s, Ok (Some (op, xs))))
+          (s, Err Protocol)))
+
+abbrev pub writable : State → ℕ → Bytes → Bytes → Bool
+writable s op xs k =
+    not s.4 && (not s.3 || eqb op 8) && (cond s.0 (eqb (length k) 0) (eqb (length k) 4)) &&
+    (cond (eqb op 1) (text.walk 0 xs)
+      (cond (eqb op 8) (text.close xs) (eqb op 2 || eqb op 9 || eqb op 10)))
+
+abbrev pub write : State → ℕ → Bytes → Bytes → State × Option Bytes
+write s op xs k = cond (writable s op xs k)
+    (elim (wire.encode op true xs k) [
+      | None ↦ (s, None)
+      | Some f ↦ ((s.0, s.1, s.2, s.3, eqb op 8), Some f)
+    ]) (s, None)

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Two WebSocket directions and a check</title>
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#4f6fa8" d="M34 25H21V96H34M94 25H107V66"/>
+    <path stroke="#7fa7ff" d="M39 47H89L74 32M89 47L74 62M87 76H39L54 61M39 76L54 91"/>
+    <path stroke="#5fe3a1" d="M76 97L87 108L110 84"/>
+  </g>
+</svg>

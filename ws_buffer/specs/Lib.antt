@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use Bool, List, [], cond, drop, false, leb, length, true, ℕ,
+    ◌++◌, ◌+◌, ◌-◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+-- Capacity, backing bytes, consumed prefix.
+abbrev pub State : Type 0
+State = ℕ × Bytes × ℕ
+
+abbrev pub pending : State → Bytes
+pending s = drop s.2 s.1
+
+abbrev pub available : State → ℕ
+available s = s.0 - (length s.1 - s.2)
+
+abbrev pub push : State → Bytes → State × Bool
+push s xs = cond (leb (length xs) (available s))
+    ((s.0, pending s ++ xs, 0), true) (s, false)
+
+abbrev pub consume : State → ℕ → State × Bool
+consume s n = cond (leb n (length s.1 - s.2))
+    ((s.0, s.1, s.2 + n), true) (s, false)

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+fn lead(b: u8) -> u8
+    ensures { result ≡ specs.lead b }
+{
+    if b < 128 { return 0; }
+    if b < 194 { return 8; }
+    if b < 224 { return 1; }
+    if b == 224 { return 4; }
+    if b == 237 { return 5; }
+    if b < 240 { return 2; }
+    if b == 240 { return 6; }
+    if b < 244 { return 3; }
+    if b == 244 { return 7; }
+    8
+}
+
+fn step(s: u8, b: u8) -> u8
+    ensures { result ≡ specs.step s b }
+{
+    if s == 0 { return lead(b); }
+    if b < 128 || b >= 192 { return 8; }
+    if s <= 3 { return s - 1; }
+    if (s == 4 && b >= 160) || (s == 5 && b < 160) { return 1; }
+    if (s == 6 && b >= 144) || (s == 7 && b < 144) { return 2; }
+    8
+}
+
+/// Check complete text after joining all fragments.
+pub fn valid(xs: &[u8]) -> bool
+    ensures { result ≡ specs.walk 0 xs.now }
+{
+    let mut state = 0u8;
+    for &x in xs {
+        state = step(state, x);
+    }
+    state == 0
+}
+
+fn allowed(n: u16) -> bool
+    ensures { result ≡ specs.allowed n }
+{
+    (n >= 1000 && n <= 1003) || (n >= 1007 && n <= 1014) || (n >= 3000 && n < 5000)
+}
+
+pub fn close(xs: &[u8]) -> bool
+    ensures { result ≡ specs.close xs.now }
+{
+    if xs.is_empty() { return true; }
+    if xs.len() < 2 || xs.len() > 125 { return false; }
+    let n = 256 * xs[0] as u16 + xs[1] as u16;
+    allowed(n) && valid(xs.split_at(2).1)
+}

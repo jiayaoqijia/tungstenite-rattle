@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use List, [], cond, eqb, length, ℕ, ◌∷◌, ◌%◌, ◌+◌, ◌≡◌
+from Prim.Native.Nat use bit_xor
+from native.Bits use bit_xor_cancel_right
+from native.List use get_or
+from std.Path use refl
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub cycle : Bytes → ℕ → Bytes → Bytes
+cycle k i [] = []
+cycle k i (x ∷ xs) = bit_xor x (get_or k i 0) ∷ cycle k ((i + 1) % 4) xs
+
+abbrev pub apply : Bytes → Bytes → Bytes
+apply k xs = cond (eqb (length k) 4) (cycle k 0 xs) xs
+
+pub inverse : (k : Bytes) (i : ℕ) (xs : Bytes) → cycle k i (cycle k i xs) ≡ xs
+inverse k i [] = refl
+inverse k i (x ∷ xs) = grind (bit_xor_cancel_right x (get_or k i 0), inverse k ((i + 1) % 4) xs)
+
+pub roundtrip : (k xs : Bytes) → apply k (apply k xs) ≡ xs
+roundtrip k xs = grind (inverse k 0 xs)

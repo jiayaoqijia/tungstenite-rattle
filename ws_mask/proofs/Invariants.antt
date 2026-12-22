@@ -1,0 +1,9 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget, ◌≡◌, ◌++◌, ◌<◌
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.ws_mask.crate.given {𝓁} as ask
+use Rattle.ws_mask.specs as spec
+abbrev pub apply : ask.apply-given
+apply = record {
+    loop-x = λ a. (a.i < 4) × (a.out ++ spec.cycle a.k.now a.i a.x-iterator ≡ spec.cycle a.k.now 0 a.xs.now);
+}

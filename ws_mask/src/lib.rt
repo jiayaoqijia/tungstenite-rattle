@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! RFC 6455 §5.3. Callers provide a fresh four-byte client mask.
+#![targets("x86_64-linux")]
+#![total]
+
+pub fn apply(k: &[u8], xs: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.apply k.now xs.now }
+{
+    if k.len() != 4 { return xs.to_vec(); }
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    for &x in xs {
+        out.push(x ^ k[i]);
+        i = (i + 1) % 4;
+    }
+    out
+}

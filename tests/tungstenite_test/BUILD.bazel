@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "tungstenite_test",
+    deps = ["@rattle//library/std", "//tungstenite", "//ws_buffer", "//ws_frame", "//ws_text"],
+    o3 = True,
+)

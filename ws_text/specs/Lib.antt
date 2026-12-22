@@ -1,0 +1,37 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- RFC 3629 §4. States 1..3 expect that many continuation bytes.
+-- States 4..7 constrain the second byte after E0, ED, F0 and F4.
+from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, cond, drop, eqb, leb, length, ltb, ℕ,
+    ◌&&◌, ◌||◌, ◌*◌, ◌+◌, ◌-◌
+from native.List use get_or
+
+abbrev pub lead : ℕ → ℕ
+lead b =
+    cond (ltb b 128) 0
+    (cond (ltb b 194) 8
+    (cond (ltb b 224) 1
+    (cond (eqb b 224) 4
+    (cond (eqb b 237) 5
+    (cond (ltb b 240) 2
+    (cond (eqb b 240) 6
+    (cond (ltb b 244) 3
+    (cond (eqb b 244) 7 8))))))))
+
+abbrev pub step : ℕ → ℕ → ℕ
+step s b =
+    cond (eqb s 0) (lead b)
+    (cond (ltb b 128 || leb 192 b) 8
+    (cond (leb s 3) (s - 1)
+    (cond (eqb s 4 && leb 160 b || eqb s 5 && ltb b 160) 1
+    (cond (eqb s 6 && leb 144 b || eqb s 7 && ltb b 144) 2 8))))
+
+abbrev pub walk : ℕ → List ℕ → Bool
+walk s [] = eqb s 0
+walk s (x ∷ xs) = walk (step s x) xs
+
+abbrev pub allowed : ℕ → Bool
+allowed n = (leb 1000 n && leb n 1003) || (leb 1007 n && leb n 1014) || (leb 3000 n && ltb n 5000)
+
+abbrev pub close : List ℕ → Bool
+close xs = eqb (length xs) 0 || (leb 2 (length xs) && leb (length xs) 125 &&
+    allowed (256 * get_or xs 0 0 + get_or xs 1 0) && walk 0 (drop 2 xs))

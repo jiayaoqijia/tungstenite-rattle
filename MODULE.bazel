@@ -1,0 +1,13 @@
+"""WebSocket streams in Rattle, with proofs.
+
+This module finds Rattle by path. Clone
+https://github.com/anthropics/rattle beside this repository, or change the path below.
+"""
+
+module(name = "tungstenite_rattle")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
