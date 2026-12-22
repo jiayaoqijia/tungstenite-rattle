@@ -2,7 +2,7 @@
 -- RFC 3629 §4. States 1..3 expect that many continuation bytes.
 -- States 4..7 constrain the second byte after E0, ED, F0 and F4.
 from RattleGenerated.Prelude use Bool, List, [], ◌∷◌, cond, drop, eqb, leb, length, ltb, ℕ,
-    ◌&&◌, ◌||◌, ◌*◌, ◌+◌, ◌-◌
+    ◌++◌, ◌≡◌, refl, ◌&&◌, ◌||◌, ◌*◌, ◌+◌, ◌-◌
 from native.List use get_or
 
 abbrev pub lead : ℕ → ℕ
@@ -28,6 +28,24 @@ step s b =
 abbrev pub walk : ℕ → List ℕ → Bool
 walk s [] = eqb s 0
 walk s (x ∷ xs) = walk (step s x) xs
+
+-- Keep 0 for a scalar boundary, 1..7 for a legal unfinished prefix,
+-- 8 for an impossible prefix. An error survives every suffix.
+abbrev pub scan : ℕ → List ℕ → ℕ
+scan s [] = s
+scan s (x ∷ xs) = scan (step s x) xs
+
+pub scan-append : (s : ℕ) (xs ys : List ℕ) → scan s (xs ++ ys) ≡ scan (scan s xs) ys
+scan-append _ [] _ = refl
+scan-append s (x ∷ xs) ys = scan-append (step s x) xs ys
+
+pub complete : (s : ℕ) (xs : List ℕ) → eqb (scan s xs) 0 ≡ walk s xs
+complete _ [] = refl
+complete s (x ∷ xs) = complete (step s x) xs
+
+pub absorbing : (xs : List ℕ) → scan 8 xs ≡ 8
+absorbing [] = refl
+absorbing (x ∷ xs) = grind (absorbing xs)
 
 abbrev pub allowed : ℕ → Bool
 allowed n = (leb 1000 n && leb n 1003) || (leb 1007 n && leb n 1014) || (leb 3000 n && ltb n 5000)

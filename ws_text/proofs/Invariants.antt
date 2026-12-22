@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use ThisTarget, ◌≡◌
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.ws_text.crate.given {𝓁} as ask
 use Rattle.ws_text.specs as spec
-abbrev pub valid : ask.valid-given
-valid = record {
-    loop-x = λ a. spec.walk a.state a.x-iterator ≡ spec.walk 0 a.xs.now;
+abbrev pub scan : ask.scan-given
+scan = record {
+    loop-x = λ a. spec.scan a.state a.x-iterator ≡ spec.scan a.start a.xs.now;
 }

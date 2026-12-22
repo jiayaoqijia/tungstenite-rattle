@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "ws_stream",
+    visibility = ["//visibility:public"],
+    deps = ["@rattle//library/std", "//tungstenite", "//ws_buffer", "//ws_control", "//ws_frame"],
+)

@@ -20,6 +20,9 @@ init server = (server, 0, [], false, false)
 abbrev pub Output : Type 0
 Output = State × Result (Option (ℕ × Bytes)) Error
 
+abbrev pub resume : Bytes → ℕ
+resume = text.scan 0
+
 abbrev pub joined : State → ℕ → Bool → Bytes → Output
 joined s op fin xs =
     let tag = cond (eqb op 0) s.1 op in
@@ -28,7 +31,8 @@ joined s op fin xs =
     (cond fin
         (cond (eqb tag 1 && not (text.walk 0 body)) (s, Err Utf8)
              ((s.0, 0, [], s.3, s.4), Ok (Some (tag, body))))
-        ((s.0, tag, body, s.3, s.4), Ok None))
+        (cond (eqb tag 1 && eqb (resume body) 8) (s, Err Utf8)
+             ((s.0, tag, body, s.3, s.4), Ok None)))
 
 abbrev pub accept : State → ℕ → Bool → Bytes → Output
 accept s op fin xs =

@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Bounded, replaceable control reply and terminal connection state.
+#![targets("x86_64-linux")]
+#![total]
+use std::marker::Model;
+
+#[derive(Drop)]
+pub struct Reply {
+    op: u8,
+    payload: Vec<u8>,
+    ghost bounded: { length payload ≤ 125 },
+}
+
+impl Model for Reply {
+    ghost Value = { specs.State };
+    ghost Reply = { λ op payload. (op, payload) };
+}
+
+impl Reply {
+    pub fn new() -> Self
+        ensures { result ≡ specs.empty }
+    { Self { op: 0, payload: Vec::new() } }
+
+    pub fn pending(&self) -> (u8, &[u8])
+        ensures { (result.0, result.1.now) ≡ self.now }
+        ensures { length result.1.now ≤ 125 }
+    { (self.op, self.payload.as_slice()) }
+
+    pub fn offer(&mut self, op: u8, payload: &[u8]) -> bool
+        ensures exact { (self.new, result) ≡ specs.offer self.old op payload.now }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+        ensures priority { self.old.0 ≡ 8 → result ≡ false }
+        ensures bounded { length self.new.1 ≤ 125 }
+    {
+        if self.op == 8 || (op != 10 && op != 8) || payload.len() > 125 { return false; }
+        self.op = op;
+        self.payload = payload.to_vec();
+        true
+    }
+
+    /// Only retire after transferring the response to the byte queue.
+    pub fn transferred(&mut self)
+        ensures { self.new ≡ specs.empty }
+    { *self = Self::new(); }
+}
+
+pub fn fits(available: usize, size: usize, priority: bool) -> bool
+    ensures exact { result ≡ specs.fits available size priority }
+    ensures reserve { result ≡ true → priority ≡ false → size + 131 ≤ available }
+{
+    if size > available { return false; }
+    priority || available - size >= 131
+}
+
+#[derive(Drop)]
+pub struct Terminal { done: bool }
+
+impl Model for Terminal {
+    ghost Value = { Bool };
+    ghost Terminal = { λ done. done };
+}
+
+impl Terminal {
+    pub fn new() -> Self
+        ensures { result ≡ false }
+    { Self { done: false } }
+
+    pub fn closed(&self) -> bool
+        ensures { result ≡ self.now }
+    { self.done }
+
+    pub fn advance(&mut self, server: bool, exchanged: bool, flushed: bool, eof: bool)
+        ensures exact { self.new ≡ specs.finish self.old server exchanged flushed eof }
+        ensures absorbing { self.old ≡ true → self.new ≡ true }
+        ensures client { server ≡ false → self.old ≡ false → self.new ≡ true → eof ≡ true }
+        ensures drained { self.old ≡ false → self.new ≡ true → (exchanged ≡ true) × (flushed ≡ true) }
+    {
+        if exchanged && flushed && (server || eof) { self.done = true; }
+    }
+}

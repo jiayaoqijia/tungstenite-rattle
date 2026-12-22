@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+-- RFC 6455 §§5.5.1 and 5.5.2. Before it reaches the wire, a pending
+-- Pong can be replaced by the most recent reply. A Close takes priority.
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, leb, length, not, ℕ, ◌&&◌, ◌||◌, ◌+◌
+
+abbrev pub State : Type 0
+State = ℕ × List ℕ
+
+abbrev pub empty : State
+empty = (0, [])
+
+abbrev pub offer : State → ℕ → List ℕ → State × Bool
+offer s op payload =
+    let accept = not (eqb s.0 8) && (eqb op 8 || eqb op 10) && leb (length payload) 125 in
+    (cond accept (op, payload) s, accept)
+
+-- The serialized message queue remains separate from this slot.
+-- Ordinary messages leave room for the largest masked control frame.
+abbrev pub fits : ℕ → ℕ → Bool → Bool
+fits available size priority = leb (size + cond priority 0 131) available
+
+abbrev pub finish : Bool → Bool → Bool → Bool → Bool → Bool
+finish done server exchanged flushed eof = done || (exchanged && flushed && (server || eof))

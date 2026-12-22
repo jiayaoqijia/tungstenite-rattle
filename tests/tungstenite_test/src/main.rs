@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Exercise short reads and writes against tungstenite 0.30.0 transcripts.
-mod websocket;
+use ws_stream as websocket;
 use websocket::{Message, WebSocket};
 use std::io::{self, ErrorKind, Read, Write};
 
@@ -10,16 +10,28 @@ struct Wire<'a> {
     chunk: usize,
     stall: Option<usize>,
     stall_flush: bool,
+    interrupted: [bool; 3],
+    zero: bool,
+    flushes: usize,
 }
 
 impl Read for Wire<'_> {
     fn read(&mut self, dst: &mut [u8]) -> io::Result<usize> {
+        if self.interrupted[0] {
+            self.interrupted[0] = false;
+            return Err(ErrorKind::Interrupted.into());
+        }
         let n = dst.len().min(self.chunk);
         self.source.read(&mut dst[..n])
     }
 }
 impl Write for Wire<'_> {
     fn write(&mut self, src: &[u8]) -> io::Result<usize> {
+        if self.zero { return Ok(0); }
+        if self.interrupted[1] {
+            self.interrupted[1] = false;
+            return Err(ErrorKind::Interrupted.into());
+        }
         if Some(self.target.len()) == self.stall {
             self.stall = None;
             return Err(ErrorKind::WouldBlock.into());
@@ -29,6 +41,11 @@ impl Write for Wire<'_> {
         Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {
+        self.flushes += 1;
+        if self.interrupted[2] {
+            self.interrupted[2] = false;
+            return Err(ErrorKind::Interrupted.into());
+        }
         if self.stall_flush && !self.target.is_empty() {
             self.stall_flush = false;
             return Err(ErrorKind::WouldBlock.into());
@@ -38,7 +55,7 @@ impl Write for Wire<'_> {
 }
 
 fn wire(source: &[u8], chunk: usize) -> Wire<'_> {
-    Wire { source, target: vec![], chunk, stall: None, stall_flush: false }
+    Wire { source, target: vec![], chunk, stall: None, stall_flush: false, interrupted: [false;3], zero: false, flushes: 0 }
 }
 
 // A deterministic fixture, never a production mask provider.
@@ -100,6 +117,8 @@ fn edges() {
     assert_eq!(close.flush().unwrap_err().kind(), ErrorKind::WouldBlock);
     assert!(!close.closed());
     close.flush().unwrap();
+    assert!(close.exchanged() && !close.closed());
+    assert_eq!(close.read().unwrap_err().kind(), ErrorKind::NotConnected);
     assert!(close.closed());
     let mut slow = wire(&[], 1);
     slow.stall = Some(2);
@@ -128,6 +147,8 @@ fn edges() {
     assert_eq!(v.read().unwrap(), Message::Close(vec![3, 232]));
     assert!(!v.closed());
     v.flush().unwrap();
+    assert!(v.exchanged() && !v.closed());
+    assert_eq!(v.read().unwrap_err().kind(), ErrorKind::NotConnected);
     assert!(v.closed());
     let out = &v.get_ref().target;
     let pong = ws_frame::decode(out, true).unwrap();
@@ -157,9 +178,14 @@ fn edges() {
     assert_eq!(b.pending(), b"cdXY");
 }
 
+mod duplex;
+
 fn main() {
     let file = std::fs::read(std::env::args_os().nth(1).expect("fixture path")).unwrap();
     let reads = replay(&file);
+    let duplex_file = std::fs::read(std::env::args_os().nth(2).expect("duplex path")).unwrap();
+    let cases = duplex::replay(&duplex_file);
+    duplex::regressions();
     edges();
     let mut strings = 0;
     for a in 0..=255u8 {
@@ -170,5 +196,5 @@ fn main() {
             }
         }
     }
-    println!("tungstenite_test: {} passed, 0 failed", reads + strings);
+    println!("tungstenite_test: {} passed, 0 failed", reads + strings + cases);
 }

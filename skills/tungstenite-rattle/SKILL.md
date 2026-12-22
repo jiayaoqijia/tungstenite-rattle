@@ -15,5 +15,5 @@ Retain input on NeedMore and advance by exactly the successful prefix length. Fe
 WebSocketContext::accept. Control messages can arrive inside a fragmented message. Terminate on errors.
 A client needs fresh unpredictable masks on every outbound frame. Never use a fixture key for actual traffic.
 
-The Rust Read and Write adapter is test code. Preserve unsent suffixes on short writes. HTTP upgrade, TLS
+The reusable ws_stream adapter is tested. After Queued, retry flush. After Rejected, retry the message. Clients await EOF after both Close frames. Preserve unsent suffixes on short writes. HTTP upgrade, TLS
 and external key generation remain outside this checkpoint. Do not claim full upstream compatibility.

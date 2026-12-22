@@ -4,4 +4,5 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from native.List use get_elem?-eq-get_or
-pub ruleset default_tactic = (auto, with_elements, get_elem?-eq-get_or)
+from Rattle.ws_text.specs use scan-append, complete
+pub ruleset default_tactic = (auto, scan-append, complete, with_elements, get_elem?-eq-get_or)

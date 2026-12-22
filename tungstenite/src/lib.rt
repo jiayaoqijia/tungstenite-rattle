@@ -17,18 +17,20 @@ pub struct WebSocketContext {
     pending: Vec<u8>,
     received: bool,
     sent: bool,
+    utf: u8,
+    ghost scanned: { utf ≡ specs.resume pending },
 }
 
 impl Model for WebSocketContext {
     ghost Value = { specs.State };
-    ghost WebSocketContext = { λ server opcode pending received sent. (server, opcode, pending, received, sent) };
+    ghost WebSocketContext = { λ server opcode pending received sent utf. (server, opcode, pending, received, sent) };
 }
 
 impl WebSocketContext {
     pub fn new(server: bool) -> Self
         ensures { result ≡ specs.init server }
     {
-        Self { server, opcode: 0, pending: Vec::new(), received: false, sent: false }
+        Self { server, opcode: 0, pending: Vec::new(), received: false, sent: false, utf: 0 }
     }
 
     pub fn can_read(&self) -> bool
@@ -55,14 +57,20 @@ impl WebSocketContext {
             return Err(Error::Capacity);
         }
         let tag = if op == 0 { self.opcode } else { op };
+        // Scan only the new bytes. The private field invariant relates
+        // this state to a scan of the entire buffered prefix.
         if !fin {
+            let next = ws_text::scan(self.utf, xs);
+            if tag == 1 && next == 8 { return Err(Error::Utf8); }
+            self.utf = next;
             self.pending.extend_from_slice(xs);
             self.opcode = tag;
             return Ok(None);
         }
+        if tag == 1 && ws_text::scan(self.utf, xs) != 0 { return Err(Error::Utf8); }
         let mut body = self.pending.as_slice().to_vec();
         body.extend_from_slice(xs);
-        if tag == 1 && !ws_text::valid(body.as_slice()) { return Err(Error::Utf8); }
+        self.utf = 0;
         self.opcode = 0;
         self.pending = Vec::new();
         Ok(Some((tag, body)))
@@ -86,6 +94,7 @@ impl WebSocketContext {
         if op == 8 {
             if !ws_text::close(xs) { return Err(Error::Protocol); }
             self.received = true;
+            self.utf = 0;
             self.opcode = 0;
             self.pending = Vec::new();
         }

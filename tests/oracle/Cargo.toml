@@ -1,11 +1,12 @@
 [package]
 name = "websocket-reference"
 version = "0.0.0"
+default-run = "websocket-reference"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
-tungstenite = { version = "=0.30.0", default-features = false }
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 
 [workspace]

@@ -1,6 +1,6 @@
 # Proof boundaries
 
-Each of the five libraries targets x86-64 Linux with total checking enabled. A successful Bazel build checks
+Each library with a .rt root targets x86-64 Linux with total checking enabled. A successful Bazel build checks
 the implementations against the AnTT definitions in each library's specs directory. The proof assumes
 the Rattle and AnTT toolchain, its standard library contracts and the target's verified arithmetic model.
 Machine code generation, allocation failures and resource exhaustion remain outside this argument.
@@ -19,10 +19,15 @@ WebSocketContext tracks the role, fragmented opcode, accumulated bytes and two c
 may interrupt fragments. Only a close reply can be written after receiving Close. The host must arrange
 automatic responses, stop after protocol errors and distinguish queued data from data delivered to the peer.
 The UTF-8 scanner implements a state machine based on [RFC 3629 §4](https://www.rfc-editor.org/rfc/rfc3629#section-4).
-Its equivalence to all Unicode scalar sequences has not been proved. The close-code profile accepts 1000
+The scanner state after any split equals that of the concatenated bytes. State 8 cannot recover. An invariant ties the saved state to the complete buffered prefix. Its equivalence to all Unicode scalar sequences has not been proved. The close-code profile accepts 1000
 through 1003, 1007 through 1014 and 3000 through 4999, with an optional UTF-8 reason.
 
 The buffer's model contains capacity, backing bytes and the consumed prefix length. The unconsumed suffix is
 the externally visible content. A failed push or consume has no effect. Buffer space measures logical bytes.
 Allocator overhead and retained capacity can exceed it. The Rust harness and pinned oracle are tested code.
 They are outside the Rattle proof boundary.
+
+The control model handles the reply slot, space policy and terminal transition independently.
+The [stream adapter](ws_stream/src/lib.rs) uses the Rattle Rust dialect. Its coordination of
+I/O, providers, message state and control state has no functional proof. The server trusts the
+underlying writer to implement flush and the client trusts a zero-byte read to mean EOF.

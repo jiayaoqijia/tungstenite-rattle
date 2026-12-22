@@ -28,16 +28,21 @@ fn step(s: u8, b: u8) -> u8
     8
 }
 
-/// Check complete text after joining all fragments.
+/// Continue a scan from a previous fragment, starting at 0.
+/// State 8 is terminal failure. At FIN only 0 is acceptable.
+pub fn scan(start: u8, xs: &[u8]) -> u8
+    ensures exact { result ≡ specs.scan start xs.now }
+    ensures complete { eqb result 0 ≡ specs.walk start xs.now }
+    ensures absorbing { start ≡ 8 → result ≡ 8 }
+{
+    let mut state = start;
+    for &x in xs { state = step(state, x); }
+    state
+}
+
 pub fn valid(xs: &[u8]) -> bool
     ensures { result ≡ specs.walk 0 xs.now }
-{
-    let mut state = 0u8;
-    for &x in xs {
-        state = step(state, x);
-    }
-    state == 0
-}
+{ scan(0, xs) == 0 }
 
 fn allowed(n: u16) -> bool
     ensures { result ≡ specs.allowed n }

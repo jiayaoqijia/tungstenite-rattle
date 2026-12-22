@@ -55,7 +55,9 @@ fn record(out: &mut Vec<u8>, server: bool, frames: &[(u8, bool, &[u8])], reads: 
     }
 }
 
+mod duplex;
 fn main() {
+    duplex::generate(std::path::PathBuf::from(std::env::args_os().nth(1).unwrap()).with_file_name("duplex.bin"));
     let mut out = b"TWS1".to_vec();
     let mut count = 0;
     for s in [false, true] {
